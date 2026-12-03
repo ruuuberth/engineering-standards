@@ -141,6 +141,7 @@ concurrency:
     ${{
       (
         github.event_name == 'pull_request_target'
+        || github.event_name == 'workflow_run'
         || (
           github.event_name == 'issue_comment'
           && github.event.issue.pull_request
@@ -153,7 +154,13 @@ concurrency:
           && startsWith(github.event.comment.body, '/open-code-review')
         )
       )
-      && format('ocr-{0}', github.event.pull_request.number || github.event.issue.number)
+      && format(
+        'ocr-{0}',
+        github.event.pull_request.number
+        || github.event.issue.number
+        || github.event.workflow_run.pull_requests[0].number
+        || github.event.workflow_run.id
+      )
       || format('noop-{0}', github.run_id)
     }}
   cancel-in-progress: true
@@ -165,6 +172,7 @@ jobs:
     timeout-minutes: ${{ inputs.timeout-minutes }}
     if: >-
       github.event_name == 'pull_request_target'
+      || github.event_name == 'workflow_run'
       || (
         inputs.allow-comment-trigger
         && github.event_name == 'issue_comment'
@@ -183,8 +191,9 @@ jobs:
         with:
           script: |
             const isPrEvent = context.eventName === 'pull_request_target';
+            const isWorkflowRun = context.eventName === 'workflow_run';
             const trigger = process.env.TRIGGER;
-            let run = isPrEvent;
+            let run = isPrEvent || isWorkflowRun;
 
             if (context.eventName === 'issue_comment') {
               const c = context.payload.comment || {};
@@ -205,6 +214,37 @@ jobs:
               baseRef = context.payload.pull_request.base.ref;
               headSha = context.payload.pull_request.head.sha;
               prNumber = context.payload.pull_request.number;
+            } else if (isWorkflowRun) {
+              // workflow_run no siempre lista el PR (p.ej. cuando viene de un
+              // fork): se resuelve por API a partir de la rama/head_sha.
+              const wr = context.payload.workflow_run;
+              const fromPayload = (wr.pull_requests || [])[0];
+              if (fromPayload && fromPayload.number) {
+                prNumber = fromPayload.number;
+                const { data: pr } = await github.rest.pulls.get({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  pull_number: prNumber,
+                });
+                baseRef = pr.base.ref;
+                headSha = pr.head.sha;
+              } else {
+                const { data: candidates } = await github.rest.pulls.list({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  state: 'all',
+                  head: `${context.repo.owner}:${wr.head_branch}`,
+                  per_page: 20,
+                });
+                const pr = candidates.find(p => p.head.sha === wr.head_sha) || candidates[0];
+                if (!pr) {
+                  core.setFailed(`No se encontró el PR del workflow_run (head=${wr.head_branch}, sha=${wr.head_sha}).`);
+                  return;
+                }
+                prNumber = pr.number;
+                baseRef = pr.base.ref;
+                headSha = pr.head.sha;
+              }
             } else {
               // issue_comment no trae payload de PR: hay que resolverlo.
               prNumber = context.issue.number;
@@ -226,7 +266,7 @@ jobs:
         if: steps.pr-context.outputs.run == 'true'
         uses: alibaba/open-code-review@891df1b63f380845d882a289a67a6e36c331120c # v1.13.6
         with:
-          llm_url: URL_LLM
+          llm_url: ${{ secrets.OCR_LLM_URL }}
           llm_auth_token: ${{ secrets.OCR_LLM_AUTH_TOKEN }}
           llm_model: ${{ inputs.llm-model }}
           llm_use_anthropic: ${{ inputs.llm-use-anthropic }}

@@ -18,14 +18,28 @@ Y estas `variables` de repositorio (en `Settings → Variables de repositorio`):
 - `OCR_LLM_MODEL`: Nombre del modelo (p. ej. `claude-3-5-sonnet-20240620`).
 - `OCR_LLM_USE_ANTHROPIC`: `'true'` para Anthropic, `'false'` para OpenAI-compatible.
 
+### Eventos admitidos
+
+- `pull_request_target`: revisión automática al abrir/sincronizar un PR.
+- `workflow_run`: revisión automática al terminar otro workflow (p. ej. el PR check).
+  Útil cuando el consumidor necesita un evento distinto de `pull_request_target`.
+- `issue_comment`: relanzamiento manual con `/open-code-review`.
+
+**Limitación conocida de GitHub:** un workflow reutilizable de **otro repositorio** no se
+resuelve bajo el evento `pull_request_target` (la llamada falla con `startup_failure` y
+`referenced_workflows` vacío). Los eventos `workflow_run` e `issue_comment` sí lo resuelven,
+también con secrets del repositorio consumidor. Si el consumidor necesita el disparo
+automático por PR, use `workflow_run` sobre el workflow de CI del consumidor.
+
 ### Cómo funciona
 
-1. El workflow se dispara en `pull_request_target` (abierto, sincronizado, reopened)
-   o cuando un comentario comienza con `/open-code-review` o `@open-code-review`
+1. El workflow se dispara en `pull_request_target` (abierto, sincronizado, reopened),
+   en `workflow_run` (workflow indicado por el consumidor) o cuando un comentario comienza
+   con `/open-code-review` o `@open-code-review`
    (solo por usuarios con `author_association: MEMBER|OWNER|COLLABORATOR`).
 
-2. Resuelve `base_ref` y `head_sha` (para `issue_comment`events, consulta la PR
-   vía `pulls.get`).
+2. Resuelve `base_ref` y `head_sha` (para `workflow_run` busca el PR por `head_sha` si el
+   payload no lo lista; para `issue_comment` consulta la API del PR).
 
 3. Ejecuta `ocr review` con los parámetros pasados como inputs.
 
