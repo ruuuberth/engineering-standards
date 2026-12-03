@@ -30,6 +30,8 @@ Cada workflow tiene inputs con valores por defecto. Sobrescribe los que necesite
 - `max-pass-lines`: cambia el umbral PASS (default 100).
 - `max-warn-lines`: cambia el umbral WARN (default 150).
 - `python-version`, `rust-version`, `exempt-label`, etc.
+- Para Kotlin/Gradle: `java-version`, `java-distribution`, `check-tasks`,
+  `test-tasks` y `build-tasks`. Consulta `docs/ci-kotlin.md`.
 
 ## Paso 5: Ejecutar y ver el resultado
 

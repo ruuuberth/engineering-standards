@@ -20,20 +20,25 @@ otros repositorios. La estructura es:
    dependencias, ejecutando `ruff check/format` y `pytest` (cuando haya tests).
    Cada parámetro es configurable mediante inputs.
 
-3. **ci-rust.yml** — CI para proyectos Rust. Verifica `cargo fmt --check`,
+3. **ci-kotlin.yml** — CI para proyectos Kotlin/Gradle. Usa el JDK fijado por
+   entrada, valida el wrapper y su SHA256 de distribución y ejecuta tareas
+   Gradle configurables (`check`, `test` y `build`). No instala Kotlin aparte ni
+   toolchains de otros lenguajes.
+
+4. **ci-rust.yml** — CI para proyectos Rust. Verifica `cargo fmt --check`,
    `cargo clippy`, `cargo test` y `cargo build`. La toolchain se instala verificando
    el SHA256 de `rustup-init` contra un valor fijado (no usa `@stable` ni `@latest`
    como referencia mutable).
 
-4. **gitleaks.yml** — Escaneo de secretos reutilizable. Dos modos: `pr` (rango del
+5. **gitleaks.yml** — Escaneo de secretos reutilizable. Dos modos: `pr` (rango del
    PR vía `--log-opts`) y `full` (historial del repo). Siempre usa `--redact` para
    evitar exponer secretos en logs. Sube el informe como artefacto y comenta el PR.
 
-5. **opencode-review.yml** — Integración reutilizable de OpenCode Review (OCR).
+6. **opencode-review.yml** — Integración reutilizable de OpenCode Review (OCR).
    Pulsa la acción `alibaba/open-code-review@891df1b` (v1.13.6) con los secrets y
    vars del consumidor. Gestiona comentarios sticky y modos incremental/checkpoint.
 
-6. **release.yml** — Automatiza la creación de GitHub Releases al push de tags
+7. **release.yml** — Automatiza la creación de GitHub Releases al push de tags
    `v*.*.*`. Valida la versión contra `pyproject.toml`, crea la release (idempotente)
    y sube artefactos desde `dist/`.
 

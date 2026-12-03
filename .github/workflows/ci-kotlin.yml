@@ -1,0 +1,210 @@
+name: CI Kotlin
+
+# Workflow reutilizable de CI para proyectos Kotlin/Gradle. Es independiente de
+# ci-python.yml y ci-rust.yml: no instala toolchains de otros lenguajes.
+#
+# Uso (en el consumidor):
+#   jobs:
+#     ci-kotlin:
+#       uses: ruuuberth/engineering-standards/.github/workflows/ci-kotlin.yml@v1.0.0
+#       with:
+#         java-version: "17"
+#         check-tasks: "check"
+#         test-tasks: ":app:testReleaseUnitTest :domain:testReleaseUnitTest"
+#
+# El proyecto debe usar el Gradle Wrapper. La distribución de Gradle debe tener
+# `distributionSha256Sum` declarado en gradle/wrapper/gradle-wrapper.properties.
+
+on:
+  workflow_call:
+    inputs:
+      java-version:
+        description: "Versión de Java/JDK (p. ej. '17' o '25')."
+        type: string
+        default: "17"
+      java-distribution:
+        description: "Distribución de JDK soportada por actions/setup-java."
+        type: string
+        default: "temurin"
+      working-directory:
+        description: "Directorio del proyecto Gradle (para monorepos)."
+        type: string
+        default: "."
+      gradle-check:
+        description: "Ejecutar las tareas definidas en check-tasks."
+        type: boolean
+        default: true
+      check-tasks:
+        description: "Tareas Gradle de verificación/compilación/lint, separadas por espacios."
+        type: string
+        default: "check"
+      gradle-test:
+        description: "Ejecutar las tareas definidas en test-tasks."
+        type: boolean
+        default: true
+      test-tasks:
+        description: "Tareas Gradle de pruebas unitarias, separadas por espacios."
+        type: string
+        default: "test"
+      gradle-build:
+        description: "Ejecutar las tareas definidas en build-tasks."
+        type: boolean
+        default: true
+      build-tasks:
+        description: "Tareas Gradle de build/empaquetado, separadas por espacios."
+        type: string
+        default: "build"
+      gradle-args:
+        description: "Argumentos Gradle comunes (se dividen por espacios, no se evalúan en shell)."
+        type: string
+        default: "--stacktrace"
+      test-args:
+        description: "Argumentos Gradle adicionales para las tareas de test."
+        type: string
+        default: ""
+      build-args:
+        description: "Argumentos Gradle adicionales para las tareas de build."
+        type: string
+        default: ""
+      extra-checks:
+        description: "Comandos adicionales, uno por línea. Se ejecutan con bash -euo pipefail."
+        type: string
+        default: ""
+      install-system-deps:
+        description: "Paquetes apt a instalar antes de Gradle (separados por espacios)."
+        type: string
+        default: ""
+      gradle-cache-read-only:
+        description: "Restaurar la caché de Gradle sin guardar cambios."
+        type: boolean
+        default: false
+      runs-on:
+        description: "Runner."
+        type: string
+        default: "ubuntu-24.04"
+      timeout-minutes:
+        type: number
+        default: 45
+
+permissions:
+  contents: read
+
+jobs:
+  kotlin:
+    name: Kotlin ${{ inputs.java-version }}
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Instalar dependencias del sistema
+        if: inputs.install-system-deps != ''
+        shell: bash
+        env:
+          SYSTEM_DEPS: ${{ inputs.install-system-deps }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          # shellcheck disable=SC2086
+          sudo apt-get install -y --no-install-recommends $SYSTEM_DEPS
+
+      - name: Validar el wrapper de Gradle
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -f gradlew ]]; then
+            echo "::error::No se encontró gradlew; este perfil exige el Gradle Wrapper del proyecto"
+            exit 1
+          fi
+          if [[ ! -f gradle/wrapper/gradle-wrapper.properties ]]; then
+            echo "::error::No se encontró gradle/wrapper/gradle-wrapper.properties"
+            exit 1
+          fi
+          if ! grep -Eq '^distributionSha256Sum[[:space:]]*=[[:space:]]*[0-9a-fA-F]{64}[[:space:]]*$' \
+            gradle/wrapper/gradle-wrapper.properties; then
+            echo "::error::gradle-wrapper.properties debe declarar distributionSha256Sum (64 caracteres hexadecimales)"
+            exit 1
+          fi
+          if ! grep -Eq '^distributionUrl=https(\\:|:)/' gradle/wrapper/gradle-wrapper.properties; then
+            echo "::error::distributionUrl debe usar HTTPS"
+            exit 1
+          fi
+
+      - name: Setup Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: ${{ inputs.java-version }}
+          distribution: ${{ inputs.java-distribution }}
+          verify-signature: true
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: ${{ inputs.gradle-cache-read-only }}
+          validate-wrappers: true
+          allow-snapshot-wrappers: false
+
+      - name: Versiones
+        shell: bash
+        run: |
+          set -euo pipefail
+          java -version 2>&1
+          ./gradlew --version
+
+      - name: Gradle check
+        if: inputs.gradle-check && inputs.check-tasks != ''
+        shell: bash
+        env:
+          GRADLE_ARGS: ${{ inputs.gradle-args }}
+          TASKS: ${{ inputs.check-tasks }}
+        run: |
+          set -euo pipefail
+          read -r -a gradle_args <<< "$GRADLE_ARGS"
+          read -r -a tasks <<< "$TASKS"
+          ./gradlew --no-daemon --console=plain "${gradle_args[@]}" "${tasks[@]}"
+
+      - name: Gradle test
+        if: inputs.gradle-test && inputs.test-tasks != ''
+        shell: bash
+        env:
+          GRADLE_ARGS: ${{ inputs.gradle-args }}
+          TASKS: ${{ inputs.test-tasks }}
+          TEST_ARGS: ${{ inputs.test-args }}
+        run: |
+          set -euo pipefail
+          read -r -a gradle_args <<< "$GRADLE_ARGS"
+          read -r -a test_args <<< "$TEST_ARGS"
+          read -r -a tasks <<< "$TASKS"
+          ./gradlew --no-daemon --console=plain "${gradle_args[@]}" "${test_args[@]}" "${tasks[@]}"
+
+      - name: Gradle build
+        if: inputs.gradle-build && inputs.build-tasks != ''
+        shell: bash
+        env:
+          GRADLE_ARGS: ${{ inputs.gradle-args }}
+          TASKS: ${{ inputs.build-tasks }}
+          BUILD_ARGS: ${{ inputs.build-args }}
+        run: |
+          set -euo pipefail
+          read -r -a gradle_args <<< "$GRADLE_ARGS"
+          read -r -a build_args <<< "$BUILD_ARGS"
+          read -r -a tasks <<< "$TASKS"
+          ./gradlew --no-daemon --console=plain "${gradle_args[@]}" "${build_args[@]}" "${tasks[@]}"
+
+      - name: Comprobaciones adicionales configurables
+        if: inputs.extra-checks != ''
+        shell: bash
+        env:
+          EXTRA_CHECKS: ${{ inputs.extra-checks }}
+        run: |
+          set -euo pipefail
+          # Se ejecuta literalmente como script; el valor lo controla el
+          # mantenedor del repo consumidor en su propio workflow, no el PR.
+          printf '%s\n' "$EXTRA_CHECKS" | bash -euo pipefail

@@ -39,6 +39,16 @@
 - No se debe pasar `--audience human` (streaming progress que contamina output).
 - Siempre usar `--audience agent`.
 
+## CI Kotlin/Gradle
+
+- El perfil `ci-kotlin.yml` exige el Gradle Wrapper del proyecto y un
+  `distributionSha256Sum` hexadecimal de 64 caracteres.
+- La URL de distribución del wrapper debe usar HTTPS.
+- `gradle/actions/setup-gradle` valida los JAR del wrapper y rechaza wrappers
+  snapshot.
+- Las tareas y argumentos se pasan como array de Bash desde variables de
+  entorno; no se evalúan en shell.
+
 ## Release CI
 
 - Los tags deben tener formato `vX.Y.Z` (con prefijo `v` opcional configurables).
